@@ -1,0 +1,429 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Chat Básico TCP Cliente JS</title>
+    <style>
+        body {
+            font-family: Arial, sans-serif;
+            margin: 0;
+            padding: 20px;
+            background-color: #f4f4f4;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            min-height: 100vh;
+        }
+        #app-container {
+            width: 100%;
+            max-width: 450px;
+            background-color: white;
+            border: 1px solid #ccc;
+            box-shadow: 2px 2px 8px rgba(0, 0, 0, 0.1);
+            display: flex;
+            flex-direction: column;
+        }
+        header {
+            background-color: #333;
+            color: white;
+            padding: 10px;
+            text-align: center;
+        }
+        #login-screen, #chat-screen {
+            padding: 15px;
+        }
+        input[type="text"], button {
+            padding: 8px;
+            margin-bottom: 10px;
+            border: 1px solid #ccc;
+            border-radius: 4px;
+            width: 100%;
+            box-sizing: border-box;
+        }
+        button {
+            background-color: #555;
+            color: white;
+            cursor: pointer;
+            transition: background-color 0.2s;
+        }
+        button:hover:not([disabled]) {
+            background-color: #777;
+        }
+        button:disabled {
+            opacity: 0.6;
+            cursor: not-allowed;
+        }
+        #chat-window {
+            height: 300px;
+            border: 1px solid #ddd;
+            overflow-y: auto;
+            margin-bottom: 10px;
+            padding: 10px;
+            background-color: #fff;
+        }
+        .message-row {
+            margin-bottom: 8px;
+            display: flex;
+        }
+        .message-bubble {
+            max-width: 80%;
+            padding: 6px 10px;
+            border-radius: 12px;
+            font-size: 0.9em;
+            word-wrap: break-word;
+        }
+        .self .message-row {
+            justify-content: flex-end;
+        }
+        .other .message-row {
+            justify-content: flex-start;
+        }
+        .self .message-bubble {
+            background-color: #dcf8c6; /* Verde muy claro */
+        }
+        .other .message-bubble {
+            background-color: #ebebeb;
+        }
+        .username {
+            font-weight: bold;
+            display: block;
+            font-size: 0.8em;
+            color: #333;
+            margin-bottom: 2px;
+        }
+
+        /* Modal simple */
+        #custom-modal {
+            position: fixed;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            background: rgba(0, 0, 0, 0.5);
+            display: none;
+            justify-content: center;
+            align-items: center;
+            z-index: 100;
+        }
+        .modal-content {
+            background: white;
+            padding: 20px;
+            border-radius: 5px;
+            text-align: center;
+            max-width: 300px;
+        }
+        .modal-content button {
+            background-color: #333;
+            margin-top: 10px;
+        }
+
+        /* --- NUEVOS ESTILOS PARA LA ENTRADA DE MENSAJES --- */
+        #message-input-container {
+            /* Usamos flex para el contenedor, pero cambiamos a columna para apilar */
+            display: flex;
+            flex-direction: column; /* Apila el input y el botón */
+            gap: 5px;
+            padding: 0 15px 15px 15px;
+        }
+        #message-input-container input {
+            margin-bottom: 0; /* Elimina el margen inferior del input */
+        }
+        #message-input-container button {
+            margin-bottom: 0; /* Asegura que el botón no tenga margen inferior */
+        }
+    </style>
+</head>
+<body>
+
+    <div id="app-container">
+        
+        <header>
+            <h1 style="font-size: 1.2em;">Chat Básico Cliente</h1>
+            <p id="user-display" style="font-size: 0.8em;">No conectado</p>
+        </header>
+
+        <!-- PANTALLA DE INGRESO DE USUARIO -->
+        <div id="login-screen">
+            <h2 style="font-size: 1em; text-align: center;">Tu Nombre</h2>
+            <input type="text" id="username-input" placeholder="Nombre de Usuario" maxlength="20">
+            <button onclick="connectAndSetUserName()">Entrar al Chat</button>
+        </div>
+
+        <!-- PANTALLA DEL CHAT (Oculta inicialmente) -->
+        <div id="chat-screen" style="display: none;">
+
+            <!-- VENTANA DE MENSAJES -->
+            <div id="chat-window">
+                <!-- Los mensajes se insertarán aquí -->
+                <p style="text-align: center; color: #999; font-style: italic;">Inicia la conversación.</p>
+            </div>
+
+            <!-- ENTRADA DE MENSAJES (MODIFICADO) -->
+            <div id="message-input-container">
+                <input type="text" id="message-input" placeholder="Escribe un mensaje..." disabled>
+                <button onclick="sendMessage()" disabled id="send-button">
+                    Enviar
+                </button>
+            </div>
+        </div>
+
+    </div>
+
+    <!-- MODAL SIMPLE para notificaciones -->
+    <div id="custom-modal">
+        <div class="modal-content">
+            <h3 id="modal-title" style="font-size: 1.1em; color: #cc0000; margin-bottom: 10px;">Error</h3>
+            <p id="modal-message">Hubo un error.</p>
+            <button onclick="document.getElementById('custom-modal').style.display = 'none'">
+                Aceptar
+            </button>
+        </div>
+    </div>
+
+
+    <script>
+        const chatWindow = document.getElementById('chat-window');
+        const messageInput = document.getElementById('message-input');
+        const usernameInput = document.getElementById('username-input');
+        const loginScreen = document.getElementById('login-screen');
+        const chatScreen = document.getElementById('chat-screen');
+        const sendButton = document.getElementById('send-button');
+        const userDisplay = document.getElementById('user-display');
+        
+        let currentUsername = '';
+        let ws = null; // Variable para la conexión WebSocket
+
+        // --- Configuración de Conexión ---
+        // ASEGÚRATE DE QUE EL SERVIDOR NODE.JS ESTÁ CORRIENDO EN ESTA DIRECCIÓN
+        const WS_URL = "ws://127.0.0.1:12345";
+
+
+        // --- Funciones de Utilidad de la UI ---
+        
+        /** Muestra un modal simple en lugar de usar alert() */
+        function showModal(title, message) {
+            document.getElementById('modal-title').textContent = title;
+            document.getElementById('modal-message').textContent = message;
+            document.getElementById('custom-modal').style.display = 'flex';
+        }
+
+        /**
+         * Añade un mensaje al área de visualización del chat.
+         */
+        function addMessageToUI(username, message, isOwn = false, isSystem = false) {
+            // Manejar mensajes del sistema sin burbuja
+            if (isSystem) {
+                 const systemP = document.createElement('p');
+                 systemP.style.textAlign = 'center';
+                 systemP.style.color = '#999';
+                 systemP.style.fontStyle = 'italic';
+                 systemP.style.fontSize = '0.8em';
+                 systemP.style.marginBottom = '10px';
+                 systemP.textContent = message;
+                 chatWindow.appendChild(systemP);
+            } else {
+                const messageRow = document.createElement('div');
+                messageRow.className = 'message-row';
+
+                const messageContainer = document.createElement('div');
+                messageContainer.className = `message-row ${isOwn ? 'self' : 'other'}`;
+                messageContainer.style.justifyContent = isOwn ? 'flex-end' : 'flex-start';
+
+                const messageBubble = document.createElement('div');
+                messageBubble.className = 'message-bubble';
+                // Color para el sistema vs otros usuarios
+                messageBubble.style.backgroundColor = isOwn ? '#dcf8c6' : '#ebebeb';
+
+                const userSpan = document.createElement('span');
+                userSpan.className = 'username';
+                userSpan.textContent = username;
+
+                const contentP = document.createElement('p');
+                contentP.textContent = message;
+                contentP.style.margin = '0';
+                contentP.style.fontSize = '0.9em';
+
+                messageBubble.appendChild(userSpan);
+                messageBubble.appendChild(contentP);
+                messageContainer.appendChild(messageBubble);
+                chatWindow.appendChild(messageContainer);
+            }
+
+            // Hacer scroll hasta el último mensaje
+            chatWindow.scrollTop = chatWindow.scrollHeight;
+        }
+
+
+        // --- Lógica de Conexión WebSocket ---
+
+        function setupWebSocket() {
+            if (ws && (ws.readyState === WebSocket.OPEN || ws.readyState === WebSocket.CONNECTING)) {
+                console.warn("WebSocket ya está abierto o conectándose.");
+                return;
+            }
+
+            ws = new WebSocket(WS_URL);
+
+            ws.onopen = () => {
+                // Aquí el servidor debería pedir el nombre de usuario
+                console.log("Conexión WebSocket establecida.");
+            };
+
+            ws.onmessage = (event) => {
+                try {
+                    const data = JSON.parse(event.data);
+                    handleIncomingMessage(data);
+                } catch (e) {
+                    // Si el servidor envía texto plano inesperadamente
+                    console.error("Error al parsear el mensaje JSON:", event.data);
+                    receiveMessage('Sistema', 'Error: Recibido un mensaje inválido del servidor.', true);
+                }
+            };
+
+            ws.onclose = () => {
+                console.log("Conexión WebSocket cerrada.");
+                setDisconnectedState("¡Desconectado!", "Has sido desconectado del servidor.");
+            };
+
+            ws.onerror = (error) => {
+                console.error("Error en WebSocket:", error);
+                setDisconnectedState("Error de Conexión", "No se pudo conectar al servidor.");
+            };
+        }
+
+        /** Maneja los diferentes tipos de mensajes JSON del servidor */
+        function handleIncomingMessage(data) {
+            switch (data.type) {
+                case 'system':
+                    receiveMessage('Sistema', data.text, true);
+                    if (data.error) {
+                        // Si el servidor envía un error (ej. nombre de usuario duplicado), volvemos a la pantalla de login
+                        setDisconnectedState("Error de Autenticación", data.text);
+                        // No cerramos la conexión, solo esperamos un nuevo intento de nombre
+                    }
+                    break;
+                case 'auth_success':
+                    // 2. Si la autenticación es exitosa
+                    currentUsername = data.username;
+                    userDisplay.textContent = `Conectado como: ${currentUsername}`;
+                    
+                    // Habilita la interfaz de chat y transiciona
+                    messageInput.disabled = false;
+                    sendButton.disabled = false;
+                    loginScreen.style.display = 'none';
+                    chatScreen.style.display = 'flex';
+                    messageInput.focus();
+                    break;
+                case 'status':
+                    // Mensajes de entrada/salida de usuarios
+                    receiveMessage('Sistema', data.text, true);
+                    break;
+                case 'message':
+                    // Mensajes normales de chat
+                    const isOwn = (data.sender === currentUsername);
+                    receiveMessage(data.sender, data.text, isOwn);
+                    break;
+            }
+        }
+
+        function setDisconnectedState(modalTitle, modalMessage) {
+            showModal(modalTitle, modalMessage);
+            userDisplay.textContent = 'Desconectado';
+            messageInput.disabled = true;
+            sendButton.disabled = true;
+            
+            // Regresar a la pantalla de login para intentar reconectar
+            loginScreen.style.display = 'block';
+            chatScreen.style.display = 'none';
+            usernameInput.focus();
+            currentUsername = ''; // Limpiar usuario
+        }
+
+
+        // --- Lógica del Chat (Integrada con WebSocket) ---
+
+        /** 1. Conecta el WebSocket y luego envía el nombre de usuario. */
+        function connectAndSetUserName() {
+            const trimmedUsername = usernameInput.value.trim();
+
+            if (trimmedUsername.length < 3) {
+                showModal("Error", "El nombre debe tener al menos 3 caracteres.");
+                return;
+            }
+
+            // Primero, intentamos conectar el socket si no está listo.
+            setupWebSocket();
+            
+            // Esperamos a que el socket esté abierto para enviar el nombre.
+            ws.onopen = () => {
+                 // 1. Enviar el nombre de usuario como primer mensaje
+                 ws.send(JSON.stringify({ type: 'auth', text: trimmedUsername }));
+            };
+
+            // Manejar el caso de error de conexión inicial
+            ws.onerror = () => {
+                showModal("Error de Conexión", "No se pudo establecer conexión con el servidor WebSocket.");
+            };
+        }
+
+        /** 2. Envía el mensaje real a través del WebSocket. */
+        function sendMessage() {
+            const message = messageInput.value.trim();
+
+            if (ws && ws.readyState === WebSocket.OPEN) {
+                if (message === '') {
+                    showModal("Error", "No puedes enviar un mensaje vacío.");
+                    return;
+                }
+
+                // Enviar el mensaje como un objeto JSON
+                ws.send(JSON.stringify({ 
+                    type: 'message',
+                    text: message 
+                }));
+                
+                // Mostrar el mensaje propio inmediatamente (el servidor hace broadcast a todos, incluyéndose a sí mismo)
+                // Usamos una simulación rápida:
+                addMessageToUI(currentUsername, message, true);
+
+                // Limpiar la caja de entrada
+                messageInput.value = '';
+                messageInput.focus();
+            } else {
+                showModal("Error", "No estás conectado al servidor.");
+                setDisconnectedState("No Conectado", "La conexión al servidor está cerrada.");
+            }
+        }
+
+        /** 3. Recibe un mensaje y lo muestra. */
+        function receiveMessage(sender, text, isSystem = false) {
+            // Si el mensaje es del propio usuario, lo mostramos como 'self' (aunque el servidor ya lo haya hecho por broadcast)
+            const isOwn = (sender === currentUsername && !isSystem);
+
+            addMessageToUI(sender, text, isOwn, isSystem);
+        }
+
+
+        // --- Event Listeners ---
+        
+        usernameInput.addEventListener('keypress', function(e) {
+            if (e.key === 'Enter') {
+                connectAndSetUserName();
+            }
+        });
+
+        messageInput.addEventListener('keypress', function(e) {
+            if (e.key === 'Enter' && !sendButton.disabled) {
+                sendMessage();
+            }
+        });
+        
+        // --- Inicio de la Aplicación ---
+        window.onload = () => {
+             usernameInput.focus();
+        };
+
+    </script>
+</body>
+</html>
