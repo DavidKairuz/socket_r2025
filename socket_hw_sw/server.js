@@ -7,13 +7,12 @@ const server = net.createServer((socket) => {
   const clientAddr = `${socket.remoteAddress}:${socket.remotePort}`;
   console.log(`\n[CONEXIÓN] Cliente ${clientAddr} conectado.`);
 
-  // Buffer de datos parcial por cliente
+  // Buffer acumulador por cliente
   let buffer = "";
 
   socket.on("data", (data) => {
     buffer += data.toString();
 
-    // Procesar solo si hay un delimitador '\n'
     let newlineIndex;
     while ((newlineIndex = buffer.indexOf("\n")) !== -1) {
       const rawBlock = buffer.slice(0, newlineIndex).trim();
@@ -22,13 +21,20 @@ const server = net.createServer((socket) => {
       if (!rawBlock) continue;
 
       try {
-        const json = JSON.parse(rawBlock);
+        const inventory = JSON.parse(rawBlock);
 
-        console.log(`[INVENTARIO RECIBIDO de ${clientAddr}]`);
-        console.log(`  Tamaño: ${rawBlock.length} bytes`);
-        console.log(`  Hostname: ${json.hostname}`);
-        console.log(`  OS Version: ${json.os_version}`);
-        console.log(`  LoadAvg: ${json.load_avg}`);
+        console.log(`\n[INVENTARIO RECIBIDO de ${clientAddr}]`);
+        console.log(`📦 Tamaño total de datos: ${rawBlock.length} bytes`);
+        console.log(`🖥️  Hostname: ${inventory.hostname}`);
+        console.log(`💿 Sistema Operativo: ${inventory.os_version}`);
+        console.log(`⚙️  Procesador:\n${truncateOutput(inventory.processor_info)}`);
+        console.log(`🧠 Memoria RAM: ${inventory.ram_info}`);
+        console.log(`📈 Promedio de Carga (LoadAvg): ${inventory.load_avg}`);
+        console.log(`💾 Estado del Disco:\n${truncateOutput(inventory.disk_status)}`);
+        console.log(`🧩 Particiones y Filesystem:`);
+        printPartitions(inventory.disk_status);
+        console.log(`🌐 Interfaces de Red:\n${truncateOutput(inventory.network_info)}`);
+        console.log(`🧩 Procesos en ejecución:\n${truncateOutput(inventory.running_processes)}`);
 
         const response = `Inventario recibido y procesado correctamente a las ${new Date().toLocaleTimeString()}\n`;
         socket.write(response);
@@ -53,3 +59,33 @@ const server = net.createServer((socket) => {
 server.listen(PORT, IP, () => {
   console.log(`✅ Servidor TCP escuchando en ${IP}:${PORT}`);
 });
+
+/**
+ * Función para truncar salidas largas, manteniendo el log legible
+ */
+function truncateOutput(text, maxLines = 20) {
+  if (!text) return "(sin datos)";
+  const lines = text.split("\n");
+  if (lines.length > maxLines) {
+    return lines.slice(0, maxLines).join("\n") + `\n... [${lines.length - maxLines} líneas omitidas]`;
+  }
+  return text;
+}
+
+/**
+ * Función para extraer y mostrar particiones y filesystem desde el resultado de 'df -h'
+ */
+function printPartitions(dfOutput) {
+  if (!dfOutput) {
+    console.log("  (No se pudo obtener información del sistema de archivos)");
+    return;
+  }
+
+  const lines = dfOutput.split("\n");
+  const partitions = lines.slice(1).map(line => line.trim().split(/\s+/));
+  partitions.forEach((p) => {
+    if (p.length >= 6) {
+      console.log(`  - Filesystem: ${p[0]}, Tamaño: ${p[1]}, Usado: ${p[2]}, Libre: ${p[3]}, Montado en: ${p[5]}`);
+    }
+  });
+}
