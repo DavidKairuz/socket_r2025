@@ -1,4 +1,3 @@
-// Instala la librería ws: npm install ws
 const WebSocket = require('ws');
 
 // Configuración del servidor
